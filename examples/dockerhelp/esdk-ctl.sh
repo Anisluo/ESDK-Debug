@@ -175,6 +175,16 @@ cmd_status() {
   if [ -f "$SAMPLE_LOG" ]; then
     echo
     echo "═══ sample_cloud_api 日志计数 ═══"
+    local last_bind last_status
+    last_bind=$(grep -oE "bind = [0-9]+" "$SAMPLE_LOG" 2>/dev/null | tail -1 | awk '{print $3}')
+    last_status=$(grep -oE "status = [0-9]+" "$SAMPLE_LOG" 2>/dev/null | tail -1 | awk '{print $3}')
+    if [ "${last_bind:-}" = "1" ]; then
+      ok "Dock 报告: status=${last_status:-?} bind=1 ← 已绑定!"
+    elif [ "${last_bind:-}" = "0" ]; then
+      warn "Dock 报告: status=${last_status:-?} bind=0 ← 还没绑定 (去 Pilot 操作)"
+    else
+      info "Dock 还没回报 status/bind (协议握手中)"
+    fi
     printf "  %-25s %s\n" "V1-Recv (协议接收)"        "$(count_in_log "$SAMPLE_LOG" 'V1-Recv')"
     printf "  %-25s %s\n" "Updating session key"      "$(count_in_log "$SAMPLE_LOG" 'Updating session key')"
     printf "  %-25s %s\n" "CloudMsg (云端推送)"       "$(count_in_log "$SAMPLE_LOG" 'cloud services|RegisterCustomServicesMessageHandler')"
@@ -198,35 +208,52 @@ cmd_log() {
 }
 
 cmd_watch() {
-  if [ ! -f /tmp/watch-sample.sh ]; then
-    cat > /tmp/watch-sample.sh <<'WATCH_EOF'
+  cat > /tmp/watch-sample.sh <<'WATCH_EOF'
 #!/bin/bash
+# Live dashboard for sample_cloud_api. The single most important signal is
+# `bind` from EsdkStatusCallback — that's the Dock telling us whether the
+# Pilot binding has been pushed yet. 0 = waiting, 1 = bound, ready to roll.
 LOG=/tmp/sample_cloud_api2.log
+strip_ansi='s/\x1b\[[0-9;]*m//g'
 count() { local n; n=$(grep -cE "$1" "$LOG" 2>/dev/null | head -1); echo "${n:-0}"; }
-echo "════════════════════════════════════════════════════════════════════════"
+last_bind() {
+  # Grab the most recent `bind = N` and return N (defaults to ?)
+  local b
+  b=$(grep -oE "bind = [0-9]+" "$LOG" 2>/dev/null | tail -1 | awk '{print $3}')
+  echo "${b:-?}"
+}
+last_status() {
+  local s
+  s=$(grep -oE "status = [0-9]+" "$LOG" 2>/dev/null | tail -1 | awk '{print $3}')
+  echo "${s:-?}"
+}
+echo "════════════════════════════════════════════════════════════════════════════════"
 echo "  监视 sample_cloud_api  (Ctrl+C 退出监视, 不影响 sample 本身)"
-echo "════════════════════════════════════════════════════════════════════════"
-printf "  %-8s %-10s %-9s %-12s %-8s %-9s %s\n" 时间 进程 V1-Recv SessionKey 云消息 鉴权 新事件
-echo "  ──────────────────────────────────────────────────────────────────────"
-pr=0; ps=0; pc=0; pa=0
+echo "  关键看 bind 列: 0=等绑定  1=已绑定 (绑成功的瞬间会从 0 变 1)"
+echo "════════════════════════════════════════════════════════════════════════════════"
+printf "  %-8s %-7s %-5s %-6s %-7s %-7s %-7s %s\n" 时间 PID bind status V1-Recv SessKey 云消息 新事件
+echo "  ──────────────────────────────────────────────────────────────────────────────"
+pr=0; ps=0; pc=0; pb=""
 while true; do
   now=$(date '+%H:%M:%S')
   pid=$(pgrep -f "build/bin/sample_cloud_api" | head -1)
-  if [ -z "$pid" ]; then printf "  %-8s ✗ 进程退出\n" "$now"; sleep 3; continue; fi
+  if [ -z "$pid" ]; then printf "  %-8s ✗ 进程已退出\n" "$now"; sleep 3; continue; fi
+  b=$(last_bind); st=$(last_status)
   r=$(count "V1-Recv"); s=$(count "Updating session key")
   c=$(count "cloud services|RegisterCustomServicesMessageHandler|CloudAPI_Recv")
-  a=$(count "Application info verify successfully")
-  f=""
-  [ "$r" -gt "$pr" ] 2>/dev/null && f="$f recv+$((r-pr))"
-  [ "$s" -gt "$ps" ] 2>/dev/null && f="$f skey+$((s-ps))"
-  [ "$c" -gt "$pc" ] 2>/dev/null && f="$f ☁绑定信号!"
-  printf "  %-8s PID%-7s %-9s %-12s %-8s %-9s %s\n" "$now" "$pid" "$r" "$s" "$c" "$a" "$f"
-  pr=$r; ps=$s; pc=$c; pa=$a
+  evt=""
+  [ "$r" -gt "$pr" ] 2>/dev/null && evt="$evt recv+$((r-pr))"
+  [ "$s" -gt "$ps" ] 2>/dev/null && evt="$evt skey+$((s-ps))"
+  [ "$c" -gt "$pc" ] 2>/dev/null && evt="$evt ☁绑定信号!"
+  if [ -n "$pb" ] && [ "$b" != "$pb" ]; then
+    if [ "$b" = "1" ]; then evt="$evt ★绑定成功!"; else evt="$evt bind 变为 $b"; fi
+  fi
+  printf "  %-8s %-7s %-5s %-6s %-7s %-7s %-7s %s\n" "$now" "$pid" "$b" "$st" "$r" "$s" "$c" "$evt"
+  pr=$r; ps=$s; pc=$c; pb=$b
   sleep 3
 done
 WATCH_EOF
-    chmod +x /tmp/watch-sample.sh
-  fi
+  chmod +x /tmp/watch-sample.sh
   exec /tmp/watch-sample.sh
 }
 
