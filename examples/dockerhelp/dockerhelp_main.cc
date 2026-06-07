@@ -238,7 +238,7 @@ static bool arpHasEntry(const std::string& ip) {
 
 static NetInfo collectNetInfo() {
     NetInfo info;
-    info.dock_ip = envOr("DOCK_IP", "192.168.200.1");
+    info.dock_ip = envOr("DOCK_IP", "192.168.200.100");
 
     ifaddrs* ifs = nullptr;
     if (getifaddrs(&ifs) == 0) {
@@ -617,7 +617,7 @@ async function fetchNet(){
     const d=await r.json();
     document.getElementById('n-iface').textContent   = d.iface||'(none)';
     document.getElementById('n-ip').textContent      = d.ip||'(none)';
-    document.getElementById('n-dock-ip').textContent = d.dock_ip||'192.168.200.1';
+    document.getElementById('n-dock-ip').textContent = d.dock_ip||'192.168.200.100';
 
     const sn=document.getElementById('n-subnet');
     sn.textContent = d.in_dock_subnet?'✓ 是':'✗ 否（需配置 192.168.200.x）';
@@ -949,11 +949,12 @@ static void writeOneLineFile(const std::string& path, const std::string& value) 
 }
 
 // If env DOCK_REMOTE_IP / DOCK_LOCAL_IP are set, plant the override files
-// the SDK reads on startup. Defaults match the values we verified work
-// against a real Dock connected through a router: remote=.1 (the actual
-// Dock IP on the LAN), local=.55 (the source IP the Dock whitelists).
+// the SDK reads on startup. Defaults match what ESDK itself expects on a
+// PSDK-style direct link: Dock is .100, your machine is .55. The Dock has
+// a source-IP allowlist so the local side must be exactly .55 — add a
+// secondary address with `ip addr add 192.168.200.55/24 dev <nic>`.
 static void applyEsdkIpOverride() {
-    std::string remote = envOr("DOCK_REMOTE_IP", "192.168.200.1");
+    std::string remote = envOr("DOCK_REMOTE_IP", "192.168.200.100");
     std::string local  = envOr("DOCK_LOCAL_IP",  "192.168.200.55");
     writeOneLineFile("/tmp/test_remote_ip", remote);
     writeOneLineFile("/tmp/test_local_ip",  local);

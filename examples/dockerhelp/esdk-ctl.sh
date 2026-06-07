@@ -19,7 +19,7 @@ DOCK_BIN="$REPO_ROOT/build/bin/dockerhelp"
 SAMPLE_LOG="/tmp/sample_cloud_api2.log"
 DOCK_LOG="/tmp/dockerhelp.log"
 ESDK_LOCAL_IP="${ESDK_LOCAL_IP:-192.168.200.55}"
-ESDK_REMOTE_IP="${ESDK_REMOTE_IP:-192.168.200.1}"
+ESDK_REMOTE_IP="${ESDK_REMOTE_IP:-192.168.200.100}"
 DOCK_SUBNET_PREFIX="${DOCK_SUBNET_PREFIX:-192.168.200.}"
 
 # ── 颜色 ─────────────────────────────────────────────────────────────────
